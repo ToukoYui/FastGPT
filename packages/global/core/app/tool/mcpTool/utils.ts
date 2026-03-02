@@ -59,7 +59,8 @@ export const getMCPToolRuntimeNode = ({
     intro: tool.description,
     toolConfig: {
       mcpTool: {
-        toolId: `${AppToolSourceEnum.mcp}-${parentId}/${tool.name}`
+        toolId: `${AppToolSourceEnum.mcp}-${parentId}/${tool.name}`,
+        inputSchema: tool.inputSchema
       }
     },
     inputs: jsonSchema2NodeInput({ jsonSchema: tool.inputSchema, schemaType: 'mcp' }),

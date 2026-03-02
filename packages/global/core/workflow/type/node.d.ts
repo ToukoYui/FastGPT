@@ -37,6 +37,7 @@ export type NodeToolConfigType = {
   };
   mcpTool?: {
     toolId: string;
+    inputSchema?: import('../../app/jsonschema').JSONSchemaInputType;
   };
   systemTool?: {
     toolId: string;

@@ -94,6 +94,8 @@ export type FlowNodeInputItemType = InputComponentPropsType & {
   isToolOutput?: boolean;
 
   deprecated?: boolean;
+
+  children?: FlowNodeInputItemType[];
 };
 
 export type FlowNodeOutputItemType = {

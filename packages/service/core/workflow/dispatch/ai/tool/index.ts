@@ -97,6 +97,11 @@ export const dispatchRunTools = async (props: DispatchToolModuleProps): Promise<
           }
         });
 
+        // New MCP tool: get raw inputSchema from toolConfig to preserve nested properties
+        if (!jsonSchema && tool?.toolConfig?.mcpTool?.inputSchema) {
+          jsonSchema = tool.toolConfig.mcpTool.inputSchema;
+        }
+
         return {
           ...(tool as RuntimeNodeItemType),
           toolParams,

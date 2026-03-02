@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import type { FlowNodeInputItemType } from '@fastgpt/global/core/workflow/type/io.d';
 import {
   Box,
@@ -18,12 +18,90 @@ import dynamic from 'next/dynamic';
 import { defaultEditFormData } from './EditFieldModal';
 import { useContextSelector } from 'use-context-selector';
 import IOTitle from '../../../components/IOTitle';
-import { SmallAddIcon } from '@chakra-ui/icons';
+import { SmallAddIcon, ChevronRightIcon, ChevronDownIcon } from '@chakra-ui/icons';
 import { FlowNodeInputTypeEnum } from '@fastgpt/global/core/workflow/node/constant';
 import { useMemoEnhance } from '@fastgpt/web/hooks/useMemoEnhance';
 import { WorkflowUtilsContext } from '../../../../context/workflowUtilsContext';
 import { WorkflowActionsContext } from '../../../../context/workflowActionsContext';
 const EditFieldModal = dynamic(() => import('./EditFieldModal'));
+
+const ToolInputRow = ({
+  item,
+  depth = 0,
+  dynamicInput,
+  nodeId,
+  onEdit,
+  onDelete
+}: {
+  item: FlowNodeInputItemType;
+  depth?: number;
+  dynamicInput?: FlowNodeInputItemType;
+  nodeId: string;
+  onEdit: (item: FlowNodeInputItemType) => void;
+  onDelete: (key: string) => void;
+}) => {
+  const [expanded, setExpanded] = useState(false);
+  const hasChildren = item.children && item.children.length > 0;
+
+  return (
+    <>
+      <Tr position={'relative'} whiteSpace={'pre-wrap'} wordBreak={'break-all'}>
+        <Td>
+          <HStack spacing={1} pl={`${depth * 20}px`}>
+            {hasChildren ? (
+              <Box
+                as="span"
+                cursor={'pointer'}
+                onClick={() => setExpanded(!expanded)}
+                display="inline-flex"
+                alignItems="center"
+                flexShrink={0}
+              >
+                {expanded ? <ChevronDownIcon boxSize={4} /> : <ChevronRightIcon boxSize={4} />}
+              </Box>
+            ) : (
+              depth > 0 && <Box as="span" w="16px" flexShrink={0} />
+            )}
+            <Box as="span">{item.key}</Box>
+          </HStack>
+        </Td>
+        <Td>{item.toolDescription}</Td>
+        <Td>{item.required ? '✔' : ''}</Td>
+        {dynamicInput && depth === 0 && (
+          <Td whiteSpace={'nowrap'}>
+            <MyIcon
+              mr={3}
+              name={'common/settingLight'}
+              w={'16px'}
+              cursor={'pointer'}
+              onClick={() => onEdit(item)}
+            />
+            <MyIcon
+              name={'delete'}
+              w={'16px'}
+              cursor={'pointer'}
+              onClick={() => onDelete(item.key)}
+            />
+          </Td>
+        )}
+        {dynamicInput && depth > 0 && <Td />}
+      </Tr>
+      {expanded &&
+        hasChildren &&
+        item.children!.map((child, idx) => (
+          <ToolInputRow
+            key={`${item.key}-${idx}`}
+            item={child}
+            depth={depth + 1}
+            dynamicInput={dynamicInput}
+            nodeId={nodeId}
+            onEdit={onEdit}
+            onDelete={onDelete}
+          />
+        ))}
+    </>
+  );
+};
 
 const RenderToolInput = ({
   nodeId,
@@ -45,6 +123,17 @@ const RenderToolInput = ({
   }, [inputs]);
 
   const [editField, setEditField] = useState<FlowNodeInputItemType>();
+
+  const handleDelete = useCallback(
+    (key: string) => {
+      onChangeNode({
+        nodeId,
+        type: 'delInput',
+        key
+      });
+    },
+    [nodeId, onChangeNode]
+  );
 
   return (
     <>
@@ -76,39 +165,14 @@ const RenderToolInput = ({
             </Thead>
             <Tbody>
               {toolInputs.map((item, index) => (
-                <Tr
+                <ToolInputRow
                   key={index}
-                  position={'relative'}
-                  whiteSpace={'pre-wrap'}
-                  wordBreak={'break-all'}
-                >
-                  <Td>{item.key}</Td>
-                  <Td>{item.toolDescription}</Td>
-                  <Td>{item.required ? '✔' : ''}</Td>
-                  {dynamicInput && (
-                    <Td whiteSpace={'nowrap'}>
-                      <MyIcon
-                        mr={3}
-                        name={'common/settingLight'}
-                        w={'16px'}
-                        cursor={'pointer'}
-                        onClick={() => setEditField(item)}
-                      />
-                      <MyIcon
-                        name={'delete'}
-                        w={'16px'}
-                        cursor={'pointer'}
-                        onClick={() => {
-                          onChangeNode({
-                            nodeId,
-                            type: 'delInput',
-                            key: item.key
-                          });
-                        }}
-                      />
-                    </Td>
-                  )}
-                </Tr>
+                  item={item}
+                  dynamicInput={dynamicInput}
+                  nodeId={nodeId}
+                  onEdit={setEditField}
+                  onDelete={handleDelete}
+                />
               ))}
             </Tbody>
           </Table>

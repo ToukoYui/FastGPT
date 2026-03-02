@@ -15,7 +15,13 @@ export type JsonSchemaPropertiesItemType = {
   enum?: string[];
   minimum?: number;
   maximum?: number;
-  items?: { type: SchemaInputValueType };
+  items?: {
+    type: SchemaInputValueType;
+    properties?: Record<string, JsonSchemaPropertiesItemType>;
+    required?: string[];
+  };
+  properties?: Record<string, JsonSchemaPropertiesItemType>;
+  required?: string[];
 };
 export type JSONSchemaInputType = {
   type: SchemaInputValueType;
@@ -84,6 +90,52 @@ const getNodeInputRenderTypeFromSchemaInputType = ({
   }
   return { renderTypeList: [FlowNodeInputTypeEnum.JSONEditor, FlowNodeInputTypeEnum.reference] };
 };
+const getChildrenFromSchemaProperty = (
+  prop: JsonSchemaPropertiesItemType,
+  schemaType: 'mcp' | 'http'
+): FlowNodeInputItemType[] | undefined => {
+  if (prop.type === 'object' && prop.properties) {
+    return schemaProperties2NodeInputs({
+      properties: prop.properties,
+      required: prop.required,
+      schemaType
+    });
+  }
+  if (prop.type === 'array' && prop.items?.type === 'object' && prop.items?.properties) {
+    return schemaProperties2NodeInputs({
+      properties: prop.items.properties,
+      required: prop.items.required,
+      schemaType
+    });
+  }
+  return undefined;
+};
+
+const schemaProperties2NodeInputs = ({
+  properties,
+  required,
+  schemaType
+}: {
+  properties: Record<string, JsonSchemaPropertiesItemType>;
+  required?: string[];
+  schemaType: 'mcp' | 'http';
+}): FlowNodeInputItemType[] => {
+  return Object.entries(properties).map(([key, value]) => {
+    const children = getChildrenFromSchemaProperty(value, schemaType);
+    return {
+      key,
+      label: key,
+      valueType: getNodeInputTypeFromSchemaInputType({ type: value.type, arrayItems: value.items }),
+      description: value.description,
+      toolDescription:
+        schemaType === 'http' ? value['x-tool-description'] : value.description || key,
+      required: required?.includes(key),
+      ...getNodeInputRenderTypeFromSchemaInputType(value),
+      ...(children ? { children } : {})
+    };
+  });
+};
+
 export const jsonSchema2NodeInput = ({
   jsonSchema,
   schemaType
@@ -91,15 +143,11 @@ export const jsonSchema2NodeInput = ({
   jsonSchema: JSONSchemaInputType;
   schemaType: 'mcp' | 'http';
 }): FlowNodeInputItemType[] => {
-  return Object.entries(jsonSchema?.properties || {}).map(([key, value]) => ({
-    key,
-    label: key,
-    valueType: getNodeInputTypeFromSchemaInputType({ type: value.type, arrayItems: value.items }),
-    description: value.description,
-    toolDescription: schemaType === 'http' ? value['x-tool-description'] : value.description || key,
-    required: jsonSchema?.required?.includes(key),
-    ...getNodeInputRenderTypeFromSchemaInputType(value)
-  }));
+  return schemaProperties2NodeInputs({
+    properties: jsonSchema?.properties || {},
+    required: jsonSchema?.required,
+    schemaType
+  });
 };
 export const jsonSchema2NodeOutput = (
   jsonSchema: JSONSchemaOutputType

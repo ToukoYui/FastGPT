@@ -163,4 +163,120 @@ describe('jsonSchema2NodeInput', () => {
 
     expect(result).toEqual(expectResponse);
   });
+
+  it('should handle nested object properties for mcp schema', () => {
+    const jsonSchema: JSONSchemaInputType = {
+      type: 'object',
+      properties: {
+        params: {
+          type: 'object',
+          description: 'Query parameters',
+          properties: {
+            start_time: { type: 'string', description: 'Start time' },
+            end_time: { type: 'string', description: 'End time' }
+          },
+          required: ['start_time']
+        }
+      },
+      required: ['params']
+    };
+    const result = jsonSchema2NodeInput({ jsonSchema, schemaType: 'mcp' });
+
+    expect(result).toHaveLength(1);
+    expect(result[0].key).toBe('params');
+    expect(result[0].valueType).toBe('object');
+    expect(result[0].required).toBe(true);
+    expect(result[0].children).toBeDefined();
+    expect(result[0].children).toHaveLength(2);
+    expect(result[0].children![0]).toMatchObject({
+      key: 'start_time',
+      valueType: 'string',
+      toolDescription: 'Start time',
+      required: true
+    });
+    expect(result[0].children![1]).toMatchObject({
+      key: 'end_time',
+      valueType: 'string',
+      toolDescription: 'End time',
+      required: false
+    });
+  });
+
+  it('should handle deeply nested objects', () => {
+    const jsonSchema: JSONSchemaInputType = {
+      type: 'object',
+      properties: {
+        A: {
+          type: 'object',
+          description: 'Outer object',
+          properties: {
+            B: {
+              type: 'object',
+              description: 'Inner object',
+              properties: {
+                C: { type: 'string', description: 'Leaf field' }
+              }
+            }
+          }
+        }
+      }
+    };
+    const result = jsonSchema2NodeInput({ jsonSchema, schemaType: 'mcp' });
+
+    expect(result[0].children).toHaveLength(1);
+    expect(result[0].children![0].key).toBe('B');
+    expect(result[0].children![0].children).toHaveLength(1);
+    expect(result[0].children![0].children![0].key).toBe('C');
+    expect(result[0].children![0].children![0].children).toBeUndefined();
+  });
+
+  it('should handle array of objects with nested properties', () => {
+    const jsonSchema: JSONSchemaInputType = {
+      type: 'object',
+      properties: {
+        items: {
+          type: 'array',
+          description: 'List of items',
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'number', description: 'Item ID' },
+              name: { type: 'string', description: 'Item name' }
+            },
+            required: ['id']
+          }
+        }
+      }
+    };
+    const result = jsonSchema2NodeInput({ jsonSchema, schemaType: 'mcp' });
+
+    expect(result).toHaveLength(1);
+    expect(result[0].key).toBe('items');
+    expect(result[0].valueType).toBe('arrayObject');
+    expect(result[0].children).toBeDefined();
+    expect(result[0].children).toHaveLength(2);
+    expect(result[0].children![0]).toMatchObject({
+      key: 'id',
+      valueType: 'number',
+      required: true
+    });
+    expect(result[0].children![1]).toMatchObject({
+      key: 'name',
+      valueType: 'string',
+      required: false
+    });
+  });
+
+  it('should not add children for plain object without properties', () => {
+    const jsonSchema: JSONSchemaInputType = {
+      type: 'object',
+      properties: {
+        data: { type: 'object', description: 'Some data' }
+      }
+    };
+    const result = jsonSchema2NodeInput({ jsonSchema, schemaType: 'mcp' });
+
+    expect(result[0].key).toBe('data');
+    expect(result[0].children).toBeUndefined();
+  });
 });
