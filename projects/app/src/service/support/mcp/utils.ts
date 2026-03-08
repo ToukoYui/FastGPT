@@ -12,6 +12,8 @@ import { AppTypeEnum } from '@fastgpt/global/core/app/constants';
 import { type FlowNodeInputItemType } from '@fastgpt/global/core/workflow/type/io';
 import { type toolCallProps } from './type';
 import { type AppSchema } from '@fastgpt/global/core/app/type';
+import { MCPClient } from '@fastgpt/service/core/app/mcp';
+import { getSecretValue } from '@fastgpt/service/common/secret/utils';
 import { getRunningUserInfoByTmbId } from '@fastgpt/service/support/user/team/utils';
 import { getNanoid } from '@fastgpt/global/common/string/tools';
 import { type AIChatItemType, type UserChatItemType } from '@fastgpt/global/core/chat/type';
@@ -119,15 +121,20 @@ export const getMcpServerTools = async (key: string): Promise<Tool[]> => {
     return Promise.reject(CommonErrEnum.invalidResource);
   }
 
-  // Get app list
+  // Get app list - includes mcpToolSet type
   const appList = await MongoApp.find(
     {
       _id: { $in: mcp.apps.map((app) => app.appId) },
       type: {
-        $in: [AppTypeEnum.simple, AppTypeEnum.workflow, AppTypeEnum.workflowTool]
+        $in: [
+          AppTypeEnum.simple,
+          AppTypeEnum.workflow,
+          AppTypeEnum.workflowTool,
+          AppTypeEnum.mcpToolSet
+        ]
       }
     },
-    { name: 1, intro: 1 }
+    { name: 1, intro: 1, type: 1, modules: 1 }
   ).lean();
 
   // Filter not permission app
@@ -142,14 +149,18 @@ export const getMcpServerTools = async (key: string): Promise<Tool[]> => {
     })
   );
 
-  // Get latest version
+  // Split into regular apps and toolset apps
+  const regularApps = permissionAppList.filter((app) => app.type !== AppTypeEnum.mcpToolSet);
+  const toolsetApps = permissionAppList.filter((app) => app.type === AppTypeEnum.mcpToolSet);
+
+  // Get latest version for regular apps
   const versionList = await Promise.all(
-    permissionAppList.map((app) => getAppLatestVersion(app._id, app))
+    regularApps.map((app) => getAppLatestVersion(app._id, app))
   );
 
-  // Compute mcp tools
-  const tools = versionList.map<Tool>((version, index) => {
-    const app = permissionAppList[index];
+  // Compute tools from regular apps
+  const regularTools = versionList.map<Tool>((version, index) => {
+    const app = regularApps[index];
     const mcpApp = mcp.apps.find((mcpApp) => String(mcpApp.appId) === String(app._id))!;
 
     const isPlugin = !!version.nodes.find(
@@ -165,7 +176,17 @@ export const getMcpServerTools = async (key: string): Promise<Tool[]> => {
     };
   });
 
-  return tools;
+  // Compute tools from mcpToolSet apps - expand all tools in the toolset
+  const toolsetTools: Tool[] = toolsetApps.flatMap((app) => {
+    const toolList = app.modules?.[0]?.toolConfig?.mcpToolSet?.toolList ?? [];
+    return toolList.map<Tool>((tool) => ({
+      name: tool.name,
+      description: tool.description,
+      inputSchema: tool.inputSchema as Tool['inputSchema']
+    }));
+  });
+
+  return [...regularTools, ...toolsetTools];
 };
 
 // Call tool
@@ -295,23 +316,56 @@ export const callMcpServerTool = async ({ key, toolName, inputs }: toolCallProps
     return Promise.reject(CommonErrEnum.invalidResource);
   }
 
-  // Get app list
+  // Get app list - includes mcpToolSet type
   const appList = await MongoApp.find({
     _id: { $in: mcp.apps.map((app) => app.appId) },
     type: {
-      $in: [AppTypeEnum.simple, AppTypeEnum.workflow, AppTypeEnum.workflowTool]
+      $in: [
+        AppTypeEnum.simple,
+        AppTypeEnum.workflow,
+        AppTypeEnum.workflowTool,
+        AppTypeEnum.mcpToolSet
+      ]
     }
   }).lean();
 
-  const app = appList.find((app) => {
+  // First try to match a regular app by toolName
+  const regularApp = appList.find((app) => {
+    if (app.type === AppTypeEnum.mcpToolSet) return false;
     const mcpApp = mcp.apps.find((mcpApp) => String(mcpApp.appId) === String(app._id))!;
-
     return toolName === mcpApp.toolName;
   });
 
-  if (!app) {
-    return Promise.reject(CommonErrEnum.missingParams);
+  if (regularApp) {
+    return await dispatchApp(regularApp, inputs);
   }
 
-  return await dispatchApp(app, inputs);
+  // Try to find the tool in mcpToolSet apps
+  for (const toolsetApp of appList.filter((a) => a.type === AppTypeEnum.mcpToolSet)) {
+    const mcpToolSet = toolsetApp.modules?.[0]?.toolConfig?.mcpToolSet;
+    if (!mcpToolSet) continue;
+
+    const tool = mcpToolSet.toolList?.find((t) => t.name === toolName);
+    if (!tool) continue;
+
+    const { url, headerSecret } = mcpToolSet;
+    const client = new MCPClient({
+      url,
+      headers: getSecretValue({ storeSecret: headerSecret })
+    });
+
+    const result = await client.toolCall({ toolName, params: inputs });
+
+    // Extract text content from MCP tool call result
+    const content = result?.content;
+    if (Array.isArray(content)) {
+      return content
+        .map((item: any) => (item?.type === 'text' ? item.text : JSON.stringify(item)))
+        .filter(Boolean)
+        .join('\n');
+    }
+    return typeof result === 'string' ? result : JSON.stringify(result);
+  }
+
+  return Promise.reject(CommonErrEnum.missingParams);
 };
