@@ -52,7 +52,7 @@ export const teamFrequencyLimit = async ({
   const result = await redis
     .multi()
     .incr(key)
-    .expire(key, seconds, 'NX') // 只在key不存在时设置过期时间
+    .expire(key, seconds) // 只在key不存在时设置过期时间
     .exec();
 
   if (!result) {
